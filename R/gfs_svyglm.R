@@ -78,6 +78,7 @@ gfs_svyglm <- function(formula, svy.design, robust.huberM = FALSE, robust.tune =
   tmp.fit <- survey::svyglm(tmp.model, design = svy.design, ...)
   #print(tmp.fit)
   tmp.fit.tidy <- tidy(tmp.fit) # contains, estimates & standard errors
+  tmp.fit.vcov <- vcov(tmp.fit)
 
   if (robust.huberM) {
     tmp.fit <- robsurvey::svyreg_huberM(
@@ -91,6 +92,7 @@ gfs_svyglm <- function(formula, svy.design, robust.huberM = FALSE, robust.tune =
       estimate = tmp.fit$estimate,
       std.error = sqrt(diag(vcov(tmp.fit, mode = "compound")))
     )
+    tmp.fit.vcov <- vcov(tmp.fit)
   }
   if (model.type == "lasso"){
     if(class(family) == "family"){
@@ -120,6 +122,7 @@ gfs_svyglm <- function(formula, svy.design, robust.huberM = FALSE, robust.tune =
     # fit 2: with complex survey adjustments
     tmp.fit <- survey::svyglm(tmp.model, design = svy.design, ...)
     tmp.fit.tidy <- tidy(tmp.fit) # contains, estimates & standard errors
+    tmp.fit.vcov <- vcov(tmp.fit)
   }
   ## compute f-stat and p-value
   tmp.fit.tidy <- tmp.fit.tidy %>%
@@ -142,6 +145,7 @@ gfs_svyglm <- function(formula, svy.design, robust.huberM = FALSE, robust.tune =
     residuals = residuals(tmp.fit),
     fit.tidy = tmp.fit.tidy,
     retained.predictors = retained.predictors,
+    vcov = tmp.fit.vcov,
     design = svy.design,
     fit.lasso = ifelse(model.type == "lasso", tmp.fit.lasso, NA),
     converge = TRUE

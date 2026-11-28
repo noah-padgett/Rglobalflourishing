@@ -34,6 +34,7 @@ run_impute_data <- function(data,
                             pred.vars = NULL,
                             use.log.poly = FALSE,
                             includes.midyr = FALSE,
+                            includes.sensitive = FALSE,
                             use.parallel = FALSE,
                             ...) {
 
@@ -94,7 +95,8 @@ run_impute_data <- function(data,
                      use.log.poly = use.log.poly,
                      data.dir = data.dir,
                      use.parallel = use.parallel,
-                     includes.midyr = includes.midyr
+                     includes.midyr = includes.midyr,
+                     includes.sensitive = includes.sensitive
                      )
     })
   }
@@ -137,7 +139,8 @@ run_impute_data <- function(data,
           pred.vars = pred.vars,
           use.log.poly = use.log.poly,
           data.dir = data.dir,
-          includes.midyr = includes.midyr)
+          includes.midyr = includes.midyr,
+          includes.sensitive = includes.sensitive)
 
         p(sprintf("x= %s", x))
         gc()
@@ -163,7 +166,8 @@ run_imputation <- function(country, df.tmp,
                            use.log.poly = use.log.poly,
                            data.dir = "data",
                            use.parallel = FALSE,
-                           includes.midyr = FALSE){
+                           includes.midyr = FALSE,
+                           includes.sensitive = FALSE){
   # country = country_vec[1]
   # df.tmp = data
   # filter, unnest and extract data
@@ -309,6 +313,7 @@ run_imputation <- function(country, df.tmp,
     "REGION2",
     "REGION3"
   )
+
   var.ignore <- c(
     "ID",
     "MODE_RECRUIT", "MODE_ANNUAL",
@@ -325,6 +330,11 @@ run_imputation <- function(country, df.tmp,
   )
   if(includes.midyr){
     var.ignore = c(var.ignore, midyr.vars, paste0(var.ignore0, "_MY"))
+  }
+  if(includes.sensitive){
+    vars.sens0 <- c("SRVYR_ID", "SRVYR_AGE", "SRVYR_EDUC", "SRVYR_GENDER", "SRVYR_REL", "ATTMPT_RECRUIT", "ATTMPT", "LATITUDE", "LONGITUDE", "LANGUAGE")
+    vars.sens <- c(vars.sens0, paste0(vars.sens0, "_Y1"), paste0(vars.sens0, "_MY"), paste0(vars.sens0, "_Y2"), paste0(vars.sens0, "_Y3"))
+    var.ignore <- c(, var.ignore, vars.sens)
   }
 
   # # turn all core items of the SFI + LE into factors
@@ -431,8 +441,13 @@ run_imputation <- function(country, df.tmp,
     colnames(tmp.dat)[!(colnames(tmp.dat) %in% pred.vars[keep.var])]
   ) |> unique()
   if(includes.midyr){
-    exlcude.var <- c(exclude.var,
+    exclude.var <- c(exclude.var,
                      colnames(tmp.dat)[str_detect(colnames(tmp.dat),"_MY")]) |> unique()
+  }
+  if(includes.sensitive){
+    exclude.var <- c(exclude.var,
+                     vars.sens0, paste0(vars.sens0, "_Y1"), paste0(vars.sens0, "_MY"), paste0(vars.sens0, "_Y2"), paste0(vars.sens0, "_Y3")) |> unique()
+    exclude.var <- exclude.var [exclude.var %in% colnames(tmp.dat)]
   }
   tmp.pred <- quickpred2(
     data = tmp.dat,
@@ -463,6 +478,10 @@ run_imputation <- function(country, df.tmp,
   if(includes.midyr){
     do.not.impute <- c(do.not.impute, "MIDYEAR_TYPE_MY", "DOI_MY","WAVE_MY",  'FULL_PARTIAL_MY',
                        "RETENTION_WEIGHT_C" , "RETENTION_WEIGHT_L",  "RETENTION_WEIGHT_L3", 'CASE_OBSERVED_MY')
+  }
+  if(includes.sensitive){
+    do.not.impute <- c(do.not.impute, vars.sens0, paste0(vars.sens0, "_Y1"), paste0(vars.sens0, "_MY"), paste0(vars.sens0, "_Y2"), paste0(vars.sens0, "_Y3")) |> unique()
+    do.not.impute <- do.not.impute[do.not.impute %in% rownames(tmp.pred)]
   }
   # just some double-checking that these variables are not imputed / no predictors
   tmp.pred[do.not.impute,] <- 0

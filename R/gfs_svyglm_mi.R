@@ -50,9 +50,10 @@ gfs_svyglm_mi <- function(
     appnd.txt.to.filename = "",
     save.all = FALSE,
     return.result = TRUE,
+    inject.gx = NULL,
     ...) {
 
-  #fx = COMPOSITE_FLOURISHING_SECURE_Y2 ~ 1;  data.dir = "test/ignore/data/recoded";  wgt = as.name("ANNUAL_WEIGHT_R3"); psu = as.name("PSU"); strata = as.name("STRATA");  force.linear = TRUE;  force.binary = FALSE;  robust.huberM = FALSE;  robust.tune = 1;  res.dir = "test/ignore/results-primary";  direct.subset = expr(!is.na(ANNUAL_WEIGHT_R3));  domain.subset = NULL;  family = NULL;  appnd.txt.to.filename = ""; save.all = FALSE; country.subset = NULL;  domain.subset = NULL
+  #fx = COMPOSITE_FLOURISHING_SECURE_Y2 ~ 1 + WB_TODAY_Y1 + HAPPY_Y1;  data.dir = "test/ignore/data/recoded";  wgt = as.name("ANNUAL_WEIGHT_R3"); psu = as.name("PSU"); strata = as.name("STRATA");  force.linear = TRUE;  force.binary = FALSE;  robust.huberM = FALSE;  robust.tune = 1;  res.dir = "test/ignore/results-primary";  direct.subset = expr(!is.na(ANNUAL_WEIGHT_R3));  domain.subset = NULL;  family = NULL;  appnd.txt.to.filename = ""; save.all = FALSE; country.subset = NULL;  domain.subset = NULL; inject.gx = NULL
 
   suppressMessages({
     suppressWarnings({
@@ -240,7 +241,9 @@ gfs_svyglm_mi <- function(
           }) |> bind_rows()
 
           fitted.reg.models <- fitted.reg.models |> select(COUNTRY, imp_num, fit.tidy, fit.full)
+          gc()
 
+          #fitted.reg.models$fit.vcov
           # re-estimate basic model with the max number of PCs used to get the variable names
           tmp.dat <- .get_data(country.files[1])
           tmp.fit <- tmp.dat$data[[1]] %>% glm(fx, data = .)
@@ -405,6 +408,31 @@ gfs_svyglm_mi <- function(
             output$wald.df.num[str_detect(output$term, results.wald$term[i])] <- results.wald$wald.df.num[i]
             output$wald.df.dem[str_detect(output$term, results.wald$term[i])] <- results.wald$wald.df.dem[i]
             output$wald.p.value[str_detect(output$term, results.wald$term[i])] <- results.wald$wald.p.value[i]
+          }
+
+          # ============================================================================ #
+          # ============================================================================ #
+          # Check for injected function "inject.gx"
+          # TODO: add the custom appending of model results (that need to be pooled across imputed dataets) into the output object...
+          if(!is.null(inject.gx)){
+            # depends on what is being injected...
+            inject.gx <- function(fit){}
+            fit = fitted.reg.models
+
+            output <- inject.gx(output, fitted.reg.models)
+            tmp$AIC[[1]]
+            tmp <- fitted.reg.models |>
+              mutate(
+                AIC = map_dbl(fit.full, ~AIC(.)['AIC'])
+              ) |>
+              select(COUNTRY,imp_num,AIC) |>
+              group_by(COUNTRY) |>
+              summarise(
+                AIC = mean(AIC, na.rm=TRUE)
+              )
+
+            #regTermTest(fitted.reg.models$fit.full[[1]], ~HAPPY_Y1 + WB_TODAY_Y1, method="WorkingWald", df=NULL)
+
           }
 
           # ============================================================================ #
