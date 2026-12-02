@@ -11,6 +11,7 @@
 #' @param wave (default is wave 2) but can be coerced to use wave 1 data (use wave = 1 to appropriately utilize recoding of wave 1 data)
 #' @param method.income (optional) method for how income, based on country specific labels, is recoded. Options include 'quintiles.top.fixed', 'quintiles.top.random', 'numeric'. Defaults to 'quintiles.top.random'.
 #' @param inject.recode.fx (optional) a function with the argument data that takes in the dataset and manually recodes values, use with caution
+#' @param skip.recoding (default: FALSE) whether to skip the forced recoding/dichotomization of the variables. this keeps all variables in their un-collapsed non-reverse coded form. Helpful to set to TRUE when you want to export the imputed data object as a DataBase (e.g., DuckDB) to the use in other programs.
 #' @param ... other arguments passed to mice
 #' @returns a long data.frame for use in analyses
 #' @examples {
@@ -36,7 +37,7 @@ recode_imputed_data <- function(
     wave = 2,
     method.income = "quintiles.top.random",
     wgt = "ANNUAL_WEIGHT_R2", strata = "STRATA", psu = "PSU",
-    inject.recode.fx = NULL,
+    inject.recode.fx = NULL, skip.recoding = FALSE,
     ...) {
   if (is.null(list.default)) {
     stop("'list.default' was not supplied. Check input for recode_imputed data.")
@@ -890,11 +891,13 @@ recode_imputed_data <- function(
   #     INCOME_QUINTILE_Y3 = sample(1:5,n(), replace=TRUE)
   #   )
   ## ============================================================================================ ##
-  ## ====== RECODING EDUCATION - ENSURE Non-descreasing function of prior education ============= ##
+  ## ====== RECODING EDUCATION - ENSURE Non-decreasing function of prior education ============= ##
   if("EDUCATION_3_Y2" %in% colnames(df.imp.long)){
     df.imp.long <- df.imp.long |>
       mutate(
         EDUCATION_3_Y2 = case_when(
+          EDUCATION_3_Y2 == 1 & EDUCATION_3_Y1 %in% c(2,3) ~ EDUCATION_3_Y1,
+          EDUCATION_3_Y2 == 2 & EDUCATION_3_Y1 %in% c(3) ~ EDUCATION_3_Y1,
           EDUCATION_3_Y2 == "1. Up to 8" & EDUCATION_3_Y1 %in% c("2. 9-15", "3. 16+") ~ EDUCATION_3_Y1,
           EDUCATION_3_Y2 == "2. 9-15" & EDUCATION_3_Y1 %in% c("3. 16+") ~ EDUCATION_3_Y1,
           .default = EDUCATION_3_Y2
@@ -905,6 +908,8 @@ recode_imputed_data <- function(
     df.imp.long <- df.imp.long |>
       mutate(
         EDUCATION_3_Y3 = case_when(
+          EDUCATION_3_Y3 == 1 & EDUCATION_3_Y2 %in% c(2,3) ~ EDUCATION_3_Y2,
+          EDUCATION_3_Y3 == 2 & EDUCATION_3_Y2 %in% c(3) ~ EDUCATION_3_Y2,
           EDUCATION_3_Y3 == "1. Up to 8" & EDUCATION_3_Y2 %in% c("2. 9-15", "3. 16+") ~ EDUCATION_3_Y2,
           EDUCATION_3_Y3 == "2. 9-15" & EDUCATION_3_Y2 %in% c("3. 16+") ~ EDUCATION_3_Y2,
           .default = EDUCATION_3_Y3
@@ -926,64 +931,67 @@ recode_imputed_data <- function(
   # Next, make sure all categorical items are recoded as binary
   # 	Must do this last as a few composites are formed from the
   # 	categorical Likert-type items
-  tmp.var <- list.default[["VARIABLES.VEC"]][1]
-  all.vars <- unique(c(list.default[["VARIABLES.VEC"]], list.default[["FOCAL_VARIABLE"]], list.default[["FOCAL_PREDICTOR"]]))
-  for (tmp.var in  all.vars){
-    # print(tmp.var)
-    x <- df.imp.long[, tmp.var, drop = TRUE]
-    if ((tmp.var %in% list.default[["FOCAL_VARIABLE"]] | tmp.var %in% list.default[["FOCAL_PREDICTOR"]]) & !(all(list.default[["USE_DEFAULT"]]))) {
-      # if the focal variable is continous, essential ignore and moe to next
-      if (get_outcome_scale(tmp.var) == "cont") {
-        if (list.default[["FORCE_BINARY"]][tmp.var]) {
-          x <- case_when(
-            x %in% c(list.default[["VALUES_DEFINING_UPPER_CATEGORY"]][[tmp.var]]) ~ 1,
-            x %in% c(list.default[["VALUES_DEFINING_LOWER_CATEGORY"]][[tmp.var]]) ~ 0
-          )
-        } else {
-          x <- recode_to_type(x, tmp.var)
-          x <- reorder_levels(x, tmp.var)
-          if(str_detect(tmp.var, "PEACE") | str_detect(tmp.var, "BALANCE")){
-            # add
-            x <- fct_rev(as.factor(x))
-          }
-          x <- recode_to_numeric(x, tmp.var)
-        }
-      } else if (get_outcome_scale(tmp.var) %in% c("bin", "likert")) {
-        if (list.default[["FORCE_CONTINUOUS"]][tmp.var]) {
-          x <- recode_to_type(x, tmp.var)
-          x <- reorder_levels(x, tmp.var)
-          if (get_outcome_scale(tmp.var) %in% c("bin", "likert")) {
-            x <- as.numeric(x)
+  # UPDATE: 2026-12-02--allows for this step to be skipped (default: skip.recoding = FALSE ==> it recodes)
+  if(!skip.recoding){
+    tmp.var <- list.default[["VARIABLES.VEC"]][1]
+    all.vars <- unique(c(list.default[["VARIABLES.VEC"]], list.default[["FOCAL_VARIABLE"]], list.default[["FOCAL_PREDICTOR"]]))
+    for (tmp.var in  all.vars){
+      # print(tmp.var)
+      x <- df.imp.long[, tmp.var, drop = TRUE]
+      if ((tmp.var %in% list.default[["FOCAL_VARIABLE"]] | tmp.var %in% list.default[["FOCAL_PREDICTOR"]]) & !(all(list.default[["USE_DEFAULT"]]))) {
+        # if the focal variable is continous, essential ignore and moe to next
+        if (get_outcome_scale(tmp.var) == "cont") {
+          if (list.default[["FORCE_BINARY"]][tmp.var]) {
+            x <- case_when(
+              x %in% c(list.default[["VALUES_DEFINING_UPPER_CATEGORY"]][[tmp.var]]) ~ 1,
+              x %in% c(list.default[["VALUES_DEFINING_LOWER_CATEGORY"]][[tmp.var]]) ~ 0
+            )
           } else {
+            x <- recode_to_type(x, tmp.var)
+            x <- reorder_levels(x, tmp.var)
+            if(str_detect(tmp.var, "PEACE") | str_detect(tmp.var, "BALANCE")){
+              # add
+              x <- fct_rev(as.factor(x))
+            }
             x <- recode_to_numeric(x, tmp.var)
           }
-        } else {
-          # if focal variable is binary/categorical, then collasp as user-specified
-          x <- case_when(
-            x %in% c(list.default[["VALUES_DEFINING_UPPER_CATEGORY"]][[tmp.var]]) ~ 1,
-            x %in% c(list.default[["VALUES_DEFINING_LOWER_CATEGORY"]][[tmp.var]]) ~ 0
+        } else if (get_outcome_scale(tmp.var) %in% c("bin", "likert")) {
+          if (list.default[["FORCE_CONTINUOUS"]][tmp.var]) {
+            x <- recode_to_type(x, tmp.var)
+            x <- reorder_levels(x, tmp.var)
+            if (get_outcome_scale(tmp.var) %in% c("bin", "likert")) {
+              x <- as.numeric(x)
+            } else {
+              x <- recode_to_numeric(x, tmp.var)
+            }
+          } else {
+            # if focal variable is binary/categorical, then collasp as user-specified
+            x <- case_when(
+              x %in% c(list.default[["VALUES_DEFINING_UPPER_CATEGORY"]][[tmp.var]]) ~ 1,
+              x %in% c(list.default[["VALUES_DEFINING_LOWER_CATEGORY"]][[tmp.var]]) ~ 0
+            )
+          }
+        }
+      } else {
+        if (str_detect(tmp.var, "COMPOSITE")) {
+          is.sum <- ifelse(
+            str_detect(tmp.var, "COMPOSITE_DEPRESSION") |
+              str_detect(tmp.var, "COMPOSITE_ANXIETY") |
+              str_detect(tmp.var, "COMPOSITE_DEP_ANX_COMBO"),
+            TRUE, FALSE
           )
+          x <- recode_to_numeric(x, tmp.var, is.sum)
+        } else if (get_outcome_scale(tmp.var) == "cont") {
+          x <- recode_to_type(x, tmp.var)
+          x <- reorder_levels(x, tmp.var)
+          x <- recode_to_numeric(x, tmp.var)
+        } else {
+          x <- recode_to_numeric(x, tmp.var)
         }
       }
-    } else {
-      if (str_detect(tmp.var, "COMPOSITE")) {
-        is.sum <- ifelse(
-          str_detect(tmp.var, "COMPOSITE_DEPRESSION") |
-            str_detect(tmp.var, "COMPOSITE_ANXIETY") |
-            str_detect(tmp.var, "COMPOSITE_DEP_ANX_COMBO"),
-          TRUE, FALSE
-        )
-        x <- recode_to_numeric(x, tmp.var, is.sum)
-      } else if (get_outcome_scale(tmp.var) == "cont") {
-        x <- recode_to_type(x, tmp.var)
-        x <- reorder_levels(x, tmp.var)
-        x <- recode_to_numeric(x, tmp.var)
-      } else {
-        x <- recode_to_numeric(x, tmp.var)
+      if (!is.null(x)) {
+        df.imp.long[, tmp.var] <- x
       }
-    }
-    if (!is.null(x)) {
-      df.imp.long[, tmp.var] <- x
     }
   }
   ## ============================================================================================ ##
