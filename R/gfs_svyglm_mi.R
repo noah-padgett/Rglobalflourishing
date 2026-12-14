@@ -53,7 +53,8 @@ gfs_svyglm_mi <- function(
     inject.gx = NULL,
     ...) {
 
-  #fx = COMPOSITE_FLOURISHING_SECURE_Y2 ~ 1 + WB_TODAY_Y1 + HAPPY_Y1;  data.dir = "test/ignore/data/recoded";  wgt = as.name("ANNUAL_WEIGHT_R3"); psu = as.name("PSU"); strata = as.name("STRATA");  force.linear = TRUE;  force.binary = FALSE;  robust.huberM = FALSE;  robust.tune = 1;  res.dir = "test/ignore/results-primary";  direct.subset = expr(!is.na(ANNUAL_WEIGHT_R3));  domain.subset = NULL;  family = NULL;  appnd.txt.to.filename = ""; save.all = FALSE; country.subset = NULL;  domain.subset = NULL; inject.gx = NULL
+  #fx = COMPOSITE_FLOURISHING_SECURE_Y2 ~ 1 + WB_TODAY_Y1 + HAPPY_Y1;  data.dir = "test/ignore/data/recoded";  wgt = as.name("ANNUAL_WEIGHT_R2"); psu = as.name("PSU"); strata = as.name("STRATA");  force.linear = TRUE;  force.binary = FALSE;  robust.huberM = FALSE;  robust.tune = 1;  res.dir = "test/ignore/results-primary";  direct.subset = expr(!is.na(ANNUAL_WEIGHT_R3));  domain.subset = NULL;  family = NULL;  appnd.txt.to.filename = ""; save.all = FALSE; country.subset = NULL;  domain.subset = NULL; inject.gx = NULL
+  # devtools::load_all(); load_packages(); options(survey.lonely.psu = "certainty")
 
   suppressMessages({
     suppressWarnings({
@@ -416,22 +417,43 @@ gfs_svyglm_mi <- function(
           # TODO: add the custom appending of model results (that need to be pooled across imputed dataets) into the output object...
           if(!is.null(inject.gx)){
             # depends on what is being injected...
-            inject.gx <- function(fit){}
-            fit = fitted.reg.models
+            # Example:
+            inject.gx <- function(output, fit){
 
-            output <- inject.gx(output, fitted.reg.models)
-            tmp$AIC[[1]]
-            tmp <- fitted.reg.models |>
-              mutate(
-                AIC = map_dbl(fit.full, ~AIC(.)['AIC'])
-              ) |>
-              select(COUNTRY,imp_num,AIC) |>
-              group_by(COUNTRY) |>
-              summarise(
-                AIC = mean(AIC, na.rm=TRUE)
-              )
-
-            #regTermTest(fitted.reg.models$fit.full[[1]], ~HAPPY_Y1 + WB_TODAY_Y1, method="WorkingWald", df=NULL)
+              est_by_imps <- lapply(seq_len(nrow(fit)), \(i){
+                fit.c = svycontrast(fit$fit.full[[i]], list(diff=c(HAPPY_Y1=1,WB_TODAY_Y1=-1)))
+                tmp_df <- fit$fit.tidy[[i]] |>
+                filter(term %in% c("WB_TODAY_Y1", "HAPPY_Y1"))
+                data.frame(
+                  id = i,
+                  estimate = as.numeric(fit.c),
+                  std.error = as.numeric(attr(fit.c, "var")**0.5),
+                  vcom = mean(as.numeric(tmp_df$vcom))
+                )
+              })
+              est_by_imps <- bind_rows(est_by_imps)
+              est_by_imps$term = "DERIVDED: HAPPY_Y1-WB_TODAY_Y1"
+              tmp.df <- est_by_imps |>
+                group_by(term) |>
+                nest() |>
+                mutate(
+                  pooled.est = map(data, \(x){
+                    gfs_pool_estimates(x)
+                  }),
+                  estimates.by.imp = data
+                ) %>%
+                unnest(c(pooled.est)) %>%
+                select(-c(data)) |>
+                mutate(
+                  COUNTRY = cur.country,
+                  .before = 1
+                )
+              suppressMessages({
+                tmp <- full_join(output, tmp.df)
+              })
+              tmp
+            }
+            output = inject.gx(output=output, fit=fitted.reg.models)
 
           }
 

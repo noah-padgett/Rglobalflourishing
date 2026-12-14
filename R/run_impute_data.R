@@ -530,7 +530,7 @@ run_imputation <- function(country, df.tmp,
         method = tmp.meth,
         predictorMatrix = tmp.pred,
         donors = 5,
-        threshold = 1.1, # see https://github.com/amices/mice/issues/314 for threshold information
+        threshold = 0.99, # see https://github.com/amices/mice/issues/314 for threshold information
         ridge = 0.2,
         n.core = future::availableCores(),
         parallelseed = 31415
@@ -546,9 +546,8 @@ run_imputation <- function(country, df.tmp,
         method = tmp.meth,
         predictorMatrix = tmp.pred,
         donors = 5,
-        matchtype = 0L,
-        threshold = 1.0,
-        ridge = 0.1,
+        threshold = 0.99, # see https://github.com/amices/mice/issues/314 for threshold information
+        ridge = 0.2,
         seed = Nimp # allows for varying seed
       )
     } else {
@@ -562,8 +561,8 @@ run_imputation <- function(country, df.tmp,
         predictorMatrix = tmp.pred,
         matchtype = 1L,
         donors = 5,
-        threshold = 1.0,
-        ridge = 0.1,
+        threshold = 0.99, # see https://github.com/amices/mice/issues/314 for threshold information
+        ridge = 0.2,
         seed = 314151
       )
     }
